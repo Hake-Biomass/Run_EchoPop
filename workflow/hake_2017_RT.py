@@ -45,7 +45,7 @@ config_analysis = yaml.safe_load(Path("workflow/workflow_configs_hake"+runyearst
 config_kriging = yaml.safe_load(Path("workflow/workflow_configs_hake"+runyearstr+"/kriging_config.yaml").read_text(encoding="utf-8"))
 config_nasc = yaml.safe_load(Path("workflow/workflow_configs_hake"+runyearstr+"/nasc_config.yaml").read_text(encoding="utf-8"))
 config_output = yaml.safe_load(Path("workflow/workflow_configs_hake"+runyearstr+"/output_config.yaml").read_text(encoding="utf-8"))
-
+config_processing= yaml.safe_load(Path("workflow/workflow_configs_hake"+runyearstr+"/processing_config.yaml").read_text(encoding="utf-8"))
 
 # Root data directory
 DATA_ROOT = Path(config_ingest["data_root"])
