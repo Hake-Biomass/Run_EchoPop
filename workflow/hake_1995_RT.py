@@ -33,6 +33,7 @@ except Exception:
     VERBOSE = True
 #these are things tha may be brought in by cli_utils. For now define here
 Year= 1995
+ESTIMATE_MISSING_AGES = True
 Years=[Year]
 runyearstr=str(Year) #added by RT
 EXTRAP_FLAG= True #True or False
@@ -764,6 +765,40 @@ if STRATA_TYPE == "inpfc":
     df_nasc.loc[nasc_north, "stratum_inpfc"] = inpfc_north_stratum
     df_nasc.loc[nasc_north, "geostratum_inpfc"] = inpfc_north_stratum
     df_mesh.loc[mesh_north, "geostratum_inpfc"] = inpfc_north_stratum
+
+# 1995 KS stratum 10 (haul 79) has specimens but no observed ages. EchoPro estimates
+# these missing ages with a pooled quadratic length-age relationship before age binning,
+# allowing them to enter the aged distribution used for biomass apportionment. Length
+# and predicted-age rounding add 0.5 before flooring to reproduce MATLAB round() behavior
+# for positive values.
+if Year == 1995 and STRATA_TYPE == "ks" and ESTIMATE_MISSING_AGES:
+    specimen = dict_df_bio["specimen"].copy()
+    if "age_imputed" not in specimen.columns:
+        specimen["age_imputed"] = False
+
+    eligible = specimen["length"].notna() & specimen["weight"].notna()
+    counts = specimen.loc[eligible].groupby(STRATUM_USE)["age"].count()
+    strata_without_age = counts[counts == 0].index
+    estimate = (
+        eligible
+        & specimen[STRATUM_USE].isin(strata_without_age)
+        & specimen["age"].isna()
+    )
+
+    if estimate.any():
+        observed = specimen.loc[~specimen["age_imputed"]].dropna(
+            subset=["length", "age"]
+        )
+        if observed["length"].nunique() < 3:
+            raise ValueError("At least three distinct observed lengths are required.")
+
+        coefficients = np.polyfit(observed["length"], observed["age"], 2)
+        lengths = np.floor(specimen.loc[estimate, "length"] + 0.5)
+        predicted = np.maximum(1, np.polyval(coefficients, lengths))
+        specimen.loc[estimate, "age"] = np.floor(predicted + 0.5)
+        specimen.loc[estimate, "age_imputed"] = True
+
+    dict_df_bio["specimen"] = specimen
 
 # ==================================================================================================
 # BIN DATA USING EXPLICIT EDGES
