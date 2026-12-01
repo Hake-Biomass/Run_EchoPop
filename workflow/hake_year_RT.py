@@ -56,6 +56,7 @@ config_kriging = yaml.safe_load(Path("workflow/workflow_configs_hake"+runyearstr
 config_nasc = yaml.safe_load(Path("workflow/workflow_configs_hake"+runyearstr+"/nasc_config.yaml").read_text(encoding="utf-8"))
 config_output = yaml.safe_load(Path("workflow/workflow_configs_hake"+runyearstr+"/output_config.yaml").read_text(encoding="utf-8"))
 config_processing=yaml.safe_load(Path("workflow/workflow_configs_hake"+runyearstr+"/processing_config.yaml").read_text(encoding="utf-8"))
+ESTIMATE_MISSING_AGES = config_processing.get("estimate_missing_ages", False)
 
 # Root data directory
 DATA_ROOT = Path(config_ingest["data_root"])
@@ -756,6 +757,49 @@ if AFSC_NASC_INPUT and STRATA_TYPE == "inpfc":
     df_mesh.loc[mesh_north, "geostratum_inpfc"] = north_stratum
 
 logging.info("Strata application complete!")
+
+# 1995 KS stratum 10 (haul 79) has specimens but no observed ages. EchoPro estimates
+# these missing ages with a pooled quadratic length-age relationship before age binning.
+# Length and predicted-age rounding add 0.5 before flooring to reproduce MATLAB round()
+# behavior for positive values.
+if Year == 1995 and STRATA_TYPE == "ks" and ESTIMATE_MISSING_AGES:
+    specimen = dict_df_bio["specimen"].copy()
+    if "age_imputed" not in specimen.columns:
+        specimen["age_imputed"] = False
+
+    eligible = specimen["length"].notna() & specimen["weight"].notna()
+    observed_counts = specimen.loc[eligible].groupby(STRATUM_USE)["age"].count()
+    strata_without_ages = observed_counts[observed_counts == 0].index
+    estimate_mask = (
+        eligible
+        & specimen[STRATUM_USE].isin(strata_without_ages)
+        & specimen["age"].isna()
+    )
+
+    if estimate_mask.any():
+        observed = specimen.loc[~specimen["age_imputed"]].dropna(
+            subset=["length", "age"]
+        )
+        if observed["length"].nunique() < 3:
+            raise ValueError(
+                "At least three distinct observed lengths are required for "
+                "quadratic age estimation."
+            )
+
+        coefficients = np.polyfit(observed["length"], observed["age"], 2)
+        lengths = np.floor(specimen.loc[estimate_mask, "length"] + 0.5)
+        predicted_ages = np.maximum(1, np.polyval(coefficients, lengths))
+        specimen.loc[estimate_mask, "age"] = np.floor(predicted_ages + 0.5)
+        specimen.loc[estimate_mask, "age_imputed"] = True
+
+        logging.info(
+            "Estimated ages for %d specimens in KS strata %s.",
+            estimate_mask.sum(),
+            list(strata_without_ages),
+        )
+
+    dict_df_bio["specimen"] = specimen
+
 # ==================================================================================================
 # BIN DATA USING EXPLICIT EDGES
 # ---------------------------
