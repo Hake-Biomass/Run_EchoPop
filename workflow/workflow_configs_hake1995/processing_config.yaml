@@ -24,3 +24,4 @@ transect_num_max: null
 inversion_haul_column: haul_num
 inpfc_north_stratum: 1
 impute_empty_inpfc_strata: true
+estimate_missing_ages: true
